@@ -354,13 +354,33 @@ export function createAvatarTool({
     };
   }
 
+  // Creators with TikTok "audience controls" return no profile data (statusCode
+  // 209002, photo included) to logged-out visitors. A signed-in session cookie
+  // is used only after both anonymous requests find no photo.
+  const sessionCookie = env.TIKTOK_SESSION_ID
+    ? [
+        `sessionid=${env.TIKTOK_SESSION_ID}`,
+        `sessionid_ss=${env.TIKTOK_SESSION_ID}`,
+        `sid_tt=${env.TIKTOK_SESSION_ID}`,
+        ...(env.TIKTOK_TT_TARGET_IDC
+          ? [`tt-target-idc=${env.TIKTOK_TT_TARGET_IDC}`]
+          : []),
+      ].join("; ")
+    : null;
+
   async function fetchAvatar(username) {
-    const agents = [
-      htmlHeaders["User-Agent"],
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Version/16.0 Mobile/15E148 Safari/604.1",
+    const requests = [
+      { agent: htmlHeaders["User-Agent"] },
+      {
+        agent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 Version/16.0 Mobile/15E148 Safari/604.1",
+      },
+      ...(sessionCookie
+        ? [{ agent: htmlHeaders["User-Agent"], cookie: sessionCookie }]
+        : []),
     ];
 
-    for (const agent of agents) {
+    for (const { agent, cookie } of requests) {
       try {
         const response = await get(
           `https://www.tiktok.com/@${encodeURIComponent(username)}`,
@@ -371,6 +391,7 @@ export function createAvatarTool({
             headers: {
               ...htmlHeaders,
               "User-Agent": agent,
+              ...(cookie ? { Cookie: cookie } : {}),
             },
           },
         );
@@ -870,6 +891,9 @@ export function createAvatarTool({
       automatic,
       databaseConfigured:
         Boolean(pool),
+      // Says only whether a TikTok sign-in is set, never its value.
+      signInConfigured:
+        Boolean(sessionCookie),
       activeJobId:
         activeJob?.job_id ?? null,
     }),
